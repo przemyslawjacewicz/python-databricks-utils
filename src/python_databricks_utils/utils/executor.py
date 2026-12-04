@@ -8,6 +8,10 @@ from python_databricks_utils.logging.logging import get_logger
 
 logger = get_logger()
 
+type Task[R, T] = Callable[[R], T]
+
+type TaskStatus[T, O] = Callable[[T], O | Exception | None]
+
 
 class HasId(Protocol):
     def id(self) -> str: ...
@@ -17,22 +21,22 @@ class HasId(Protocol):
 class ExecuteInfo[T]:
     resource: HasId
     tracker: T
-    started_at: float
+    started_at: float | int
 
 
-class Scheduler[R: HasId]:
+class Executor[R: HasId]:
     def __init__(self, resources: list[R], poll_interval_seconds: int):
         self.resources = resources
         self.poll_interval_seconds = poll_interval_seconds
 
     def execute[T, O](
             self,
-            tasks: list[Callable[[R], T]],
-            get_task_status: Callable[[T], O | Exception | None],
+            tasks: list[Task],
+            get_task_status: TaskStatus[T, O],
             timeout_seconds: int | None = None
     ):
-        pending: deque[Callable[[R], T]] = deque(tasks)
-        active: dict[T, ExecuteInfo[T]] = {}
+        pending: deque[Task] = deque(tasks)
+        active: dict[str, ExecuteInfo[T]] = {}
         successful: list[tuple[ExecuteInfo[T], O]] = []
         failed: list[tuple[ExecuteInfo[T], Exception]] = []
         timed_out: list[ExecuteInfo[T]] = []
@@ -53,7 +57,9 @@ class Scheduler[R: HasId]:
             now = time.monotonic()
 
             for e in list(active.values()):
-                if timeout_seconds is not None and (now - e.started_at) >= timeout_seconds:
+                elapsed = now - e.started_at
+                if timeout_seconds is not None and elapsed >= timeout_seconds:
+                    # timeout
                     timed_out.append(e)
                     logger.warning(f"TIMEOUT: tracker={e.tracker} resource={e.resource.id()}")
                     active.pop(e.tracker)
@@ -61,10 +67,12 @@ class Scheduler[R: HasId]:
                     status = get_task_status(e.tracker)
 
                     if isinstance(status, Exception):
+                        # failure
                         failed.append((e, status))
                         logger.warning(f"FAIL: tracker={e.tracker} {status=}")
                         active.pop(e.tracker)
                     elif status is not None:
+                        # success
                         successful.append((e, status))
                         logger.info(f"SUCCESS: tracker={e.tracker} {status=}")
                         active.pop(e.tracker)

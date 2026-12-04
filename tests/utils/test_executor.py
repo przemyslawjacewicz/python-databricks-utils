@@ -1,10 +1,10 @@
 import random
 from typing import Callable
 
-from python_databricks_utils.utils.scheduler import Scheduler, HasId
+from python_databricks_utils.utils.executor import HasId, Executor
 
 
-def test_scheduler():
+def test_executor():
     class TestResource(HasId):
         def __init__(self, id: str):
             self._id = id
@@ -26,13 +26,8 @@ def test_scheduler():
 
     resources: list[TestResource] = [TestResource("1"), TestResource("2"), TestResource("3")]
 
-    scheduler: Scheduler[TestResource] = Scheduler(resources, 5)
+    executor: Executor[TestResource] = Executor(resources, 5)
 
-    print(
-        scheduler
-        .execute(
-            tasks=[task(i) for i in range(0, 10)],
-            get_task_status=get_task_status,
-            timeout_seconds=30
-        )
-    )
+    r = executor.execute(tasks=[task(i) for i in range(0, 10)], get_task_status=get_task_status, timeout_seconds=30)
+
+    print(r)
